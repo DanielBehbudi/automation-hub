@@ -1,0 +1,206 @@
+{
+  "name": "Receipt Scanner (Telegram)",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {
+          "download": true
+        }
+      },
+      "id": "d36a609d-e06f-55ed-a0c4-fee0cf4c82e8",
+      "name": "Receipt Photo (Telegram)",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ],
+      "webhookId": "50022c07-917b-5967-bf8d-8d227713c8b7"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ✏️ Edit your settings here. Every other node reads them from this node.\nconst CONFIG = {\n  SHEET_ID: 'your-google-sheet-id',\n  SHEET_NAME: 'Expenses',\n};\n\nreturn $input.all().map(item => ({ json: { ...item.json, config: CONFIG }, binary: item.binary }));"
+      },
+      "id": "c352cc14-c91b-5760-bc2a-c34acdc2c541",
+      "name": "Config",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Builds one Claude API request per item. Edit the prompt below to fit your business.\nconst MODEL = 'claude-opus-5-5';\nconst config = $('Config').first().json.config;\nconst items = $input.all();\nconst out = [];\n\nfor (let i = 0; i < items.length; i++) {\n  const d = items[i].json;\n  let ctx = {}, system = '', content = '', messages = null, schema = null, effort = 'low', maxTokens = 4000;\n\n  if (!items[i].binary || !items[i].binary.data) continue; // ignore messages without a photo\n  const buf = await this.helpers.getBinaryDataBuffer(i, 'data');\n  ctx = { chat_id: d.message.chat.id, logged_at: new Date().toISOString() };\n  system = 'You extract data from receipts. Dates in ISO format (YYYY-MM-DD), amounts as numbers. Category is one of: travel, meals, office, software, fuel, other.';\n  messages = [{ role: 'user', content: [\n    { type: 'image', source: { type: 'base64', media_type: items[i].binary.data.mimeType || 'image/jpeg', data: buf.toString('base64') } },\n    { type: 'text', text: 'Extract the receipt data.' },\n  ] }];\n  schema = {\"type\": \"object\", \"properties\": {\"merchant\": {\"type\": \"string\"}, \"date\": {\"type\": \"string\"}, \"total\": {\"type\": \"number\"}, \"vat\": {\"type\": \"number\"}, \"currency\": {\"type\": \"string\"}, \"category\": {\"type\": \"string\", \"enum\": [\"travel\", \"meals\", \"office\", \"software\", \"fuel\", \"other\"]}}, \"required\": [\"merchant\", \"date\", \"total\", \"vat\", \"currency\", \"category\"], \"additionalProperties\": false};\n\n  const request = {\n    model: MODEL,\n    max_tokens: maxTokens,\n    system,\n    messages: messages || [{ role: 'user', content }],\n    output_config: { effort },\n  };\n  if (schema) request.output_config.format = { type: 'json_schema', schema };\n  out.push({ json: { ctx, request } });\n}\n\nreturn out;"
+      },
+      "id": "2e96fd22-af21-5a79-90c5-b35d84e33db5",
+      "name": "Prepare Claude Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.request) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "cd5d3222-c3c5-5578-8cf7-6a88f14ced80",
+      "name": "Claude API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Reads Claude's answer and merges it with the original data.\nconst prep = $('Prepare Claude Request').all();\nconst items = $input.all();\nconst out = [];\n\nfor (let i = 0; i < items.length; i++) {\n  const res = items[i].json;\n  if (res.stop_reason === 'refusal') throw new Error('Claude declined this request');\n  const text = (res.content || []).filter(b => b.type === 'text').map(b => b.text).join('');\n  const ai = JSON.parse(text);\n  const ctx = prep[i].json.ctx;\n  let result = { ...ctx, ...ai };\n\n  out.push({ json: result });\n}\n\nreturn out;"
+      },
+      "id": "f1776414-cfc3-50e6-bbc6-d3d0205d6eea",
+      "name": "Parse Claude Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config').first().json.config.SHEET_ID }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "={{ $('Config').first().json.config.SHEET_NAME }}"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {}
+        },
+        "options": {}
+      },
+      "id": "8103e5b2-3b57-54c9-a530-6e4d86fe103a",
+      "name": "Log Expense",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1200,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ '✅ Saved: ' + $json.merchant + ', ' + $json.total + ' ' + $json.currency + ' (' + $json.category + ', ' + $json.date + ')' }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "1afe3575-0dcd-5ce9-98f2-4a98519734db",
+      "name": "Confirm in Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1200,
+        480
+      ]
+    }
+  ],
+  "connections": {
+    "Receipt Photo (Telegram)": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Prepare Claude Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Claude Request": {
+      "main": [
+        [
+          {
+            "node": "Claude API",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claude API": {
+      "main": [
+        [
+          {
+            "node": "Parse Claude Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Claude Response": {
+      "main": [
+        [
+          {
+            "node": "Log Expense",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Confirm in Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

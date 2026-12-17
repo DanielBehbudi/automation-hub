@@ -1,33 +1,36 @@
-# 📝 Meeting Notes → Tasks (n8n + Claude + Notion)
+# 📝 Meeting Notes → Notion Tasks
 
-Send a meeting transcript (from Zoom, Teams, Fireflies, tl;dv …) and get a summary, the decisions and one Notion task per action item, with the owner already filled in.
+**Area:** Productivity
+
+Send a meeting transcript (Zoom, Teams, Fireflies, tl;dv …) and get one Notion task per action item, with owner and due date.
 
 ```mermaid
 flowchart LR
-    A[Transcript] --> B[Claude: summary, decisions, tasks]
-    B --> C[Split into tasks]
-    C --> D[Notion task database]
+    A[Transcript] --> B[Claude: summary + tasks]
+    B --> C[One item per task]
+    C --> D[Notion database]
 ```
 
 ## Setup
 
-1. Import `workflow.json` in n8n.
-2. Environment variables:
-   - `ANTHROPIC_API_KEY`
-   - `NOTION_TOKEN` (internal integration token)
-   - `NOTION_TASKS_DB` (database with a `Name` title and an `Owner` text property, shared with the integration)
-3. Activate and send a transcript:
+1. In n8n: **Workflows → Import from File** and choose [`workflow.json`](workflow.json).
+2. **Claude API key** → n8n credential *Header Auth* (Name: `x-api-key`, Value: your key from console.anthropic.com) → select it in the **Claude API** node.
+3. Connect your **Notion (internal integration, shared with the database)** credential in the matching node.
+4. Open the **Config** node and fill in your settings (see table below).
+5. Test it:
 
 ```bash
 curl -X POST https://YOUR-N8N/webhook/meeting-transcript \
   -H "Content-Type: application/json" \
-  -d '{"transcript":"Lisa: We need the new onboarding email live by Friday. Tom, can you write it? Tom: Yes. Lisa: And I will update the CRM fields."}'
+  -d '{"transcript":"Lisa: The onboarding email must be live by Friday. Tom, can you write it? Tom: Sure. Lisa: I will update the CRM fields."}'
 ```
 
-**Result:** two tasks in Notion, “Write onboarding email” (Tom) and “Update CRM fields” (Lisa).
+## Settings (Config node)
 
-## Ideas to extend
+| Setting | Meaning |
+|---|---|
+| `NOTION_DB_ID` | ID of a Notion database with a `Name` (title) and `Owner` (text) property |
 
-- Post the summary to Slack or Teams.
-- Use Asana, ClickUp or Jira instead of Notion.
-- Trigger automatically when a new recording lands in Google Drive.
+## Why it matters
+
+Action items from meetings get lost in notes. Here every task lands where the team actually works, with an owner.

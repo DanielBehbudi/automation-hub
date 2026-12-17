@@ -1,0 +1,171 @@
+{
+  "name": "Personal AI Assistant (Telegram)",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "id": "f7a0e5e9-5b9b-5052-8fc6-3c497cd6dd7e",
+      "name": "Telegram Message",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ],
+      "webhookId": "d2ecad1a-3a99-552d-ba60-743cd442bb14"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ✏️ Edit your settings here. Every other node reads them from this node.\nconst CONFIG = {\n  SYSTEM_PROMPT: 'You are a helpful personal assistant. Answer briefly and clearly (max 200 words) in the language of the user. Use plain text, no Markdown tables.',\n  MAX_HISTORY: 20,\n};\n\nreturn $input.all().map(item => ({ json: { ...item.json, config: CONFIG }, binary: item.binary }));"
+      },
+      "id": "9c5a3d6e-4d5e-5d7f-bafd-a82b59d03db5",
+      "name": "Config",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Builds one Claude API request per item. Edit the prompt below to fit your business.\nconst MODEL = 'claude-opus-5-5';\nconst config = $('Config').first().json.config;\nconst items = $input.all();\nconst out = [];\n\nfor (let i = 0; i < items.length; i++) {\n  const d = items[i].json;\n  let ctx = {}, system = '', content = '', messages = null, schema = null, effort = 'medium', maxTokens = 4000;\n\n  const text = String((d.message || {}).text || '');\n  if (!text) continue;\n  const chatId = String(d.message.chat.id);\n  const store = $getWorkflowStaticData('global');\n  store.chats = store.chats || {};\n  const reset = text === '/reset' || text === '/start';\n  if (reset) store.chats[chatId] = [];\n  ctx = { chat_id: chatId, user_text: text };\n  system = config.SYSTEM_PROMPT;\n  messages = [...(store.chats[chatId] || []), { role: 'user', content: reset ? 'Say hello and briefly explain what you can help with.' : text }];\n\n  const request = {\n    model: MODEL,\n    max_tokens: maxTokens,\n    system,\n    messages: messages || [{ role: 'user', content }],\n    output_config: { effort },\n  };\n  if (schema) request.output_config.format = { type: 'json_schema', schema };\n  out.push({ json: { ctx, request } });\n}\n\nreturn out;"
+      },
+      "id": "e6e721fc-0702-5d2c-9ec6-9f8e0c6e871a",
+      "name": "Prepare Claude Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.request) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "0d000a0e-81bc-5650-ab1b-f14e55d872c2",
+      "name": "Claude API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Reads Claude's answer and merges it with the original data.\nconst prep = $('Prepare Claude Request').all();\nconst items = $input.all();\nconst out = [];\n\nfor (let i = 0; i < items.length; i++) {\n  const res = items[i].json;\n  if (res.stop_reason === 'refusal') throw new Error('Claude declined this request');\n  const text = (res.content || []).filter(b => b.type === 'text').map(b => b.text).join('');\n  const ai = { reply: text };\n  const ctx = prep[i].json.ctx;\n  let result = { ...ctx, ...ai };\n  const store = $getWorkflowStaticData('global');\n  store.chats = store.chats || {};\n  const history = store.chats[result.chat_id] || [];\n  history.push({ role: 'user', content: result.user_text }, { role: 'assistant', content: result.reply });\n  store.chats[result.chat_id] = history.slice(-$('Config').first().json.config.MAX_HISTORY);\n  out.push({ json: result });\n}\n\nreturn out;"
+      },
+      "id": "d827cc8d-60d0-5141-93c2-133fa3894dfe",
+      "name": "Parse Claude Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.reply }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "8bf80f74-db5f-5430-84dc-13c6e1b48078",
+      "name": "Reply in Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1200,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Telegram Message": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Prepare Claude Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Claude Request": {
+      "main": [
+        [
+          {
+            "node": "Claude API",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claude API": {
+      "main": [
+        [
+          {
+            "node": "Parse Claude Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Claude Response": {
+      "main": [
+        [
+          {
+            "node": "Reply in Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

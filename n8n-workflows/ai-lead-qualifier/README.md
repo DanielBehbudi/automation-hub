@@ -1,34 +1,24 @@
-# 🔥 AI Lead Qualifier (n8n + Claude)
+# 🔥 AI Lead Qualifier
 
-Every new lead from your website form is scored by Claude in seconds. Hot leads go straight to your sales team on Slack; every lead is logged in Google Sheets.
+**Area:** Sales
+
+Claude scores every new lead in seconds. Hot leads go straight to sales on Slack, every lead is logged in Google Sheets.
 
 ```mermaid
 flowchart LR
     A[Website form] -->|Webhook| B[Claude scores lead]
     B --> C{Hot?}
-    C -->|yes| D[Slack alert to sales]
+    C -->|yes| D[Slack alert]
     C --> E[Google Sheets log]
 ```
 
-## What it does
-
-| Step | Node | Result |
-|---|---|---|
-| 1 | Webhook `POST /new-lead` | Receives name, company, email, message, budget |
-| 2 | Claude (HTTP request) | Returns `score`, `tier` (hot/warm/cold), `reason`, `next_step` as strict JSON |
-| 3 | Code | Merges the score with the lead data |
-| 4 | IF | Routes hot leads |
-| 5 | Slack + Sheets | Instant alert and a clean lead table |
-
 ## Setup
 
-1. In n8n: **Workflows → Import from file** and choose `workflow.json`.
-2. Set these environment variables for n8n:
-   - `ANTHROPIC_API_KEY`
-   - `SLACK_WEBHOOK_URL` (Slack incoming webhook)
-   - `LEADS_SHEET_ID` (Google Sheet with a tab called `Leads`)
-3. Connect your Google Sheets credential in the **Log to Google Sheets** node.
-4. Activate the workflow and test it:
+1. In n8n: **Workflows → Import from File** and choose [`workflow.json`](workflow.json).
+2. **Claude API key** → n8n credential *Header Auth* (Name: `x-api-key`, Value: your key from console.anthropic.com) → select it in the **Claude API** node.
+3. Connect your **Google Sheets** credential in the matching node.
+4. Open the **Config** node and fill in your settings (see table below).
+5. Test it:
 
 ```bash
 curl -X POST https://YOUR-N8N/webhook/new-lead \
@@ -36,6 +26,15 @@ curl -X POST https://YOUR-N8N/webhook/new-lead \
   -d '{"name":"Anna Müller","company":"Müller Logistik GmbH","email":"anna@example.com","budget":"10k €","message":"We spend 20 hours a week copying orders from email into our ERP."}'
 ```
 
+## Settings (Config node)
+
+| Setting | Meaning |
+|---|---|
+| `SLACK_WEBHOOK_URL` | Slack incoming webhook for the sales channel |
+| `SHEET_ID` | Google Sheet ID |
+| `SHEET_NAME` | Tab name, e.g. `Leads` |
+| `ICP` | Your ideal customer in one sentence |
+
 ## Why it matters
 
-Sales teams waste hours on leads that never buy. This flow answers the most important question (*who do I call first?*) automatically, around the clock.
+Sales teams waste hours on leads that never buy. This flow answers *who do I call first?* automatically, around the clock.

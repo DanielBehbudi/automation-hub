@@ -1,80 +1,181 @@
 {
-  "name": "Meeting Notes to Tasks",
+  "name": "Meeting Notes to Notion Tasks",
   "nodes": [
     {
       "parameters": {
         "httpMethod": "POST",
         "path": "meeting-transcript",
-        "responseMode": "lastNode",
+        "responseMode": "onReceived",
         "options": {}
       },
-      "id": "b2f0c1d2-0001-4b00-9000-000000000001",
+      "id": "eb2f5ed9-d2d3-584d-9f6c-4dc4b7693607",
       "name": "Transcript In (Webhook)",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
-      "position": [0, 300],
-      "webhookId": "meeting-transcript"
+      "position": [
+        0,
+        300
+      ],
+      "webhookId": "5e9950e3-3e0f-58b9-aa3f-95ed8995c170"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ✏️ Edit your settings here. Every other node reads them from this node.\nconst CONFIG = {\n  NOTION_DB_ID: 'your-notion-database-id',\n};\n\nreturn $input.all().map(item => ({ json: { ...item.json, config: CONFIG }, binary: item.binary }));"
+      },
+      "id": "0a104d41-3324-5c90-9c5f-3acc63386994",
+      "name": "Config",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Builds one Claude API request per item. Edit the prompt below to fit your business.\nconst MODEL = 'claude-opus-5-5';\nconst config = $('Config').first().json.config;\nconst items = $input.all();\nconst out = [];\n\nfor (let i = 0; i < items.length; i++) {\n  const d = items[i].json;\n  let ctx = {}, system = '', content = '', messages = null, schema = null, effort = 'medium', maxTokens = 4000;\n\n  ctx = {};\n  system = 'You turn meeting transcripts into concrete tasks. Use the owner names from the transcript. If no due date is mentioned, use an empty string. Write in the language of the transcript.';\n  content = String((d.body || {}).transcript || '');\n  schema = {\"type\": \"object\", \"properties\": {\"summary\": {\"type\": \"string\"}, \"tasks\": {\"type\": \"array\", \"items\": {\"type\": \"object\", \"properties\": {\"title\": {\"type\": \"string\"}, \"owner\": {\"type\": \"string\"}, \"due\": {\"type\": \"string\"}}, \"required\": [\"title\", \"owner\", \"due\"], \"additionalProperties\": false}}}, \"required\": [\"summary\", \"tasks\"], \"additionalProperties\": false};\n\n  const request = {\n    model: MODEL,\n    max_tokens: maxTokens,\n    system,\n    messages: messages || [{ role: 'user', content }],\n    output_config: { effort },\n  };\n  if (schema) request.output_config.format = { type: 'json_schema', schema };\n  out.push({ json: { ctx, request } });\n}\n\nreturn out;"
+      },
+      "id": "13afbdf8-2e32-5d6d-845b-bba685e9f56a",
+      "name": "Prepare Claude Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        300
+      ]
     },
     {
       "parameters": {
         "method": "POST",
         "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
-            { "name": "x-api-key", "value": "={{ $env.ANTHROPIC_API_KEY }}" },
-            { "name": "anthropic-version", "value": "2023-06-01" },
-            { "name": "content-type", "value": "application/json" }
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            }
           ]
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ model: 'claude-opus-5-5', max_tokens: 8000, output_config: { effort: 'medium', format: { type: 'json_schema', schema: { type: 'object', properties: { summary: { type: 'string' }, decisions: { type: 'array', items: { type: 'string' } }, tasks: { type: 'array', items: { type: 'object', properties: { title: { type: 'string' }, owner: { type: 'string' }, due: { type: 'string' } }, required: ['title', 'owner', 'due'], additionalProperties: false } } }, required: ['summary', 'decisions', 'tasks'], additionalProperties: false } } }, system: 'You turn meeting transcripts into a short summary, a list of decisions and concrete tasks. Use the owner names from the transcript. If no due date is mentioned, use an empty string.', messages: [{ role: 'user', content: $json.body.transcript }] }) }}",
-        "options": {}
+        "jsonBody": "={{ JSON.stringify($json.request) }}",
+        "options": {
+          "timeout": 120000
+        }
       },
-      "id": "b2f0c1d2-0002-4b00-9000-000000000002",
-      "name": "Claude: Summarise",
+      "id": "2e909156-4f58-5c79-a3ee-2fe853422481",
+      "name": "Claude API",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [260, 300]
+      "position": [
+        720,
+        300
+      ]
     },
     {
       "parameters": {
-        "jsCode": "const res = $input.first().json;\nif (res.stop_reason === 'refusal') {\n  throw new Error('Claude declined to process this transcript');\n}\nconst data = JSON.parse(res.content.find(b => b.type === 'text').text);\nreturn data.tasks.map(t => ({ json: { ...t, summary: data.summary, decisions: data.decisions } }));"
+        "jsCode": "// Reads Claude's answer and merges it with the original data.\nconst prep = $('Prepare Claude Request').all();\nconst items = $input.all();\nconst out = [];\n\nfor (let i = 0; i < items.length; i++) {\n  const res = items[i].json;\n  if (res.stop_reason === 'refusal') throw new Error('Claude declined this request');\n  const text = (res.content || []).filter(b => b.type === 'text').map(b => b.text).join('');\n  const ai = JSON.parse(text);\n  const ctx = prep[i].json.ctx;\n  let result = { ...ctx, ...ai };\n  for (const t of ai.tasks) out.push({ json: { title: t.title, owner: t.owner, due: t.due, summary: ai.summary } });\n  continue;\n  out.push({ json: result });\n}\n\nreturn out;"
       },
-      "id": "b2f0c1d2-0003-4b00-9000-000000000003",
-      "name": "Split Tasks",
+      "id": "fb576cf8-4041-595c-9077-368b799edafb",
+      "name": "Parse Claude Response",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [520, 300]
+      "position": [
+        960,
+        300
+      ]
     },
     {
       "parameters": {
         "method": "POST",
         "url": "https://api.notion.com/v1/pages",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "notionApi",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
-            { "name": "Authorization", "value": "=Bearer {{ $env.NOTION_TOKEN }}" },
-            { "name": "Notion-Version", "value": "2022-06-28" }
+            {
+              "name": "Notion-Version",
+              "value": "2022-06-28"
+            }
           ]
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ parent: { database_id: $env.NOTION_TASKS_DB }, properties: { Name: { title: [{ text: { content: $json.title } }] }, Owner: { rich_text: [{ text: { content: $json.owner } }] } } }) }}",
+        "jsonBody": "={{ JSON.stringify({ parent: { database_id: $('Config').first().json.config.NOTION_DB_ID }, properties: { Name: { title: [ { text: { content: $json.title } } ] }, Owner: { rich_text: [ { text: { content: $json.owner } } ] } } }) }}",
         "options": {}
       },
-      "id": "b2f0c1d2-0004-4b00-9000-000000000004",
+      "id": "d7715116-8169-5074-a525-27a1e2954322",
       "name": "Create Notion Task",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [780, 300]
+      "position": [
+        1200,
+        300
+      ]
     }
   ],
   "connections": {
-    "Transcript In (Webhook)": { "main": [[{ "node": "Claude: Summarise", "type": "main", "index": 0 }]] },
-    "Claude: Summarise": { "main": [[{ "node": "Split Tasks", "type": "main", "index": 0 }]] },
-    "Split Tasks": { "main": [[{ "node": "Create Notion Task", "type": "main", "index": 0 }]] }
+    "Transcript In (Webhook)": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Prepare Claude Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Claude Request": {
+      "main": [
+        [
+          {
+            "node": "Claude API",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claude API": {
+      "main": [
+        [
+          {
+            "node": "Parse Claude Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Claude Response": {
+      "main": [
+        [
+          {
+            "node": "Create Notion Task",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
   },
-  "settings": { "executionOrder": "v1" }
+  "settings": {
+    "executionOrder": "v1"
+  }
 }

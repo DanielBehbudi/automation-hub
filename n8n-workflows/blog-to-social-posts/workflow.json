@@ -1,0 +1,206 @@
+{
+  "name": "Blog to Social Media Posts",
+  "nodes": [
+    {
+      "parameters": {
+        "feedUrl": "https://your-blog.com/feed",
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyHour"
+            }
+          ]
+        }
+      },
+      "id": "24fe766e-0ab0-5a7a-b7f7-0ad29bf249b8",
+      "name": "New Blog Article",
+      "type": "n8n-nodes-base.rssFeedReadTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ✏️ Edit your settings here. Every other node reads them from this node.\nconst CONFIG = {\n  SHEET_ID: 'your-google-sheet-id',\n  SHEET_NAME: 'Content Calendar',\n  BRAND_VOICE: 'Clear, friendly and practical. No buzzwords.',\n  SLACK_WEBHOOK_URL: 'https://hooks.slack.com/services/XXX/YYY/ZZZ',\n};\n\nreturn $input.all().map(item => ({ json: { ...item.json, config: CONFIG }, binary: item.binary }));"
+      },
+      "id": "33dd6bd4-3129-5950-a1d8-b6d9c55e20e1",
+      "name": "Config",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Builds one Claude API request per item. Edit the prompt below to fit your business.\nconst MODEL = 'claude-opus-5-5';\nconst config = $('Config').first().json.config;\nconst items = $input.all();\nconst out = [];\n\nfor (let i = 0; i < items.length; i++) {\n  const d = items[i].json;\n  let ctx = {}, system = '', content = '', messages = null, schema = null, effort = 'medium', maxTokens = 4000;\n\n  ctx = { title: d.title || '', link: d.link || '', published: d.isoDate || '', status: 'draft' };\n  system = 'You are a social media editor. Brand voice: ' + config.BRAND_VOICE + ' Write in the language of the article. LinkedIn: max 1200 characters with a strong hook. X: max 270 characters. Instagram: caption with a call to action.';\n  content = 'Article: ' + d.title + '\\nLink: ' + d.link + '\\n\\n' + (d.contentSnippet || d.content || '');\n  schema = {\"type\": \"object\", \"properties\": {\"linkedin_post\": {\"type\": \"string\"}, \"x_post\": {\"type\": \"string\"}, \"instagram_caption\": {\"type\": \"string\"}, \"hashtags\": {\"type\": \"string\"}}, \"required\": [\"linkedin_post\", \"x_post\", \"instagram_caption\", \"hashtags\"], \"additionalProperties\": false};\n\n  const request = {\n    model: MODEL,\n    max_tokens: maxTokens,\n    system,\n    messages: messages || [{ role: 'user', content }],\n    output_config: { effort },\n  };\n  if (schema) request.output_config.format = { type: 'json_schema', schema };\n  out.push({ json: { ctx, request } });\n}\n\nreturn out;"
+      },
+      "id": "79ad8683-10a1-5c07-ac90-da47f0685f3d",
+      "name": "Prepare Claude Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.request) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "b821181f-61c4-58ce-8315-40bd56ced914",
+      "name": "Claude API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Reads Claude's answer and merges it with the original data.\nconst prep = $('Prepare Claude Request').all();\nconst items = $input.all();\nconst out = [];\n\nfor (let i = 0; i < items.length; i++) {\n  const res = items[i].json;\n  if (res.stop_reason === 'refusal') throw new Error('Claude declined this request');\n  const text = (res.content || []).filter(b => b.type === 'text').map(b => b.text).join('');\n  const ai = JSON.parse(text);\n  const ctx = prep[i].json.ctx;\n  let result = { ...ctx, ...ai };\n\n  out.push({ json: result });\n}\n\nreturn out;"
+      },
+      "id": "2925a57d-7bf9-56ca-a43f-e81b4b562e6b",
+      "name": "Parse Claude Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config').first().json.config.SHEET_ID }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "={{ $('Config').first().json.config.SHEET_NAME }}"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {}
+        },
+        "options": {}
+      },
+      "id": "71441147-b9cd-5c64-85dc-635e2fbf5d1b",
+      "name": "Save to Content Calendar",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1200,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.config.SLACK_WEBHOOK_URL }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: '📣 New posts ready for: ' + $json.title + '\\n\\n' + $json.linkedin_post }) }}",
+        "options": {}
+      },
+      "id": "36a90e4b-6784-55b3-a9ca-ea682d798af1",
+      "name": "Notify Team (Slack)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        480
+      ]
+    }
+  ],
+  "connections": {
+    "New Blog Article": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Prepare Claude Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Claude Request": {
+      "main": [
+        [
+          {
+            "node": "Claude API",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claude API": {
+      "main": [
+        [
+          {
+            "node": "Parse Claude Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Claude Response": {
+      "main": [
+        [
+          {
+            "node": "Save to Content Calendar",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Notify Team (Slack)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

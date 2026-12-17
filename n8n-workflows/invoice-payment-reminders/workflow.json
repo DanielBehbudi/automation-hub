@@ -1,0 +1,234 @@
+{
+  "name": "Overdue Invoice Reminders",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9 * * 1-5"
+            }
+          ]
+        }
+      },
+      "id": "b4c73fbb-ed8c-5943-8827-62254d578e34",
+      "name": "Weekdays 09:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ✏️ Edit your settings here. Every other node reads them from this node.\nconst CONFIG = {\n  SHEET_ID: 'your-google-sheet-id',\n  SHEET_NAME: 'Invoices',\n  FROM_EMAIL: 'billing@your-company.com',\n  COMPANY: 'Your Company',\n  TEST_EMAIL: 'you@your-company.com', // set to '' to email real customers\n};\n\nreturn $input.all().map(item => ({ json: { ...item.json, config: CONFIG }, binary: item.binary }));"
+      },
+      "id": "0b8d01a0-361c-5484-bdf3-06705361a411",
+      "name": "Config",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config').first().json.config.SHEET_ID }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "={{ $('Config').first().json.config.SHEET_NAME }}"
+        },
+        "options": {}
+      },
+      "id": "f895d5c6-f5c3-5126-aa4e-adc07155d02f",
+      "name": "Read Invoices",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        480,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const today = new Date();\nreturn $input.all()\n  .map(i => i.json)\n  .filter(inv => String(inv.status).toLowerCase() !== 'paid' && inv.due_date)\n  .map(inv => ({ ...inv, days_overdue: Math.floor((today - new Date(inv.due_date)) / 86400000) }))\n  .filter(inv => inv.days_overdue > 0)\n  .map(inv => ({ json: inv }));"
+      },
+      "id": "f1bf40bd-dc77-585f-a834-45b569b2c7b7",
+      "name": "Find Overdue",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Builds one Claude API request per item. Edit the prompt below to fit your business.\nconst MODEL = 'claude-opus-5-5';\nconst config = $('Config').first().json.config;\nconst items = $input.all();\nconst out = [];\n\nfor (let i = 0; i < items.length; i++) {\n  const d = items[i].json;\n  let ctx = {}, system = '', content = '', messages = null, schema = null, effort = 'low', maxTokens = 4000;\n\n  const test = config.TEST_EMAIL;\n  ctx = { invoice_number: d.invoice_number, to: test || d.email, days_overdue: d.days_overdue };\n  system = 'You write payment reminders for ' + config.COMPANY + '. Up to 14 days overdue: friendly reminder. 15-30 days: clear and firm. Over 30 days: final reminder mentioning next steps. Always polite, max 120 words, in German if the customer name looks German, otherwise English. Sign with the company name.';\n  content = JSON.stringify(d, null, 2);\n  schema = {\"type\": \"object\", \"properties\": {\"subject\": {\"type\": \"string\"}, \"body\": {\"type\": \"string\"}}, \"required\": [\"subject\", \"body\"], \"additionalProperties\": false};\n\n  const request = {\n    model: MODEL,\n    max_tokens: maxTokens,\n    system,\n    messages: messages || [{ role: 'user', content }],\n    output_config: { effort },\n  };\n  if (schema) request.output_config.format = { type: 'json_schema', schema };\n  out.push({ json: { ctx, request } });\n}\n\nreturn out;"
+      },
+      "id": "323c33a2-b8d8-53da-bcc7-81bcd8093d6a",
+      "name": "Prepare Claude Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.request) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "21ce340d-14c8-5131-9a8b-f63e38554885",
+      "name": "Claude API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Reads Claude's answer and merges it with the original data.\nconst prep = $('Prepare Claude Request').all();\nconst items = $input.all();\nconst out = [];\n\nfor (let i = 0; i < items.length; i++) {\n  const res = items[i].json;\n  if (res.stop_reason === 'refusal') throw new Error('Claude declined this request');\n  const text = (res.content || []).filter(b => b.type === 'text').map(b => b.text).join('');\n  const ai = JSON.parse(text);\n  const ctx = prep[i].json.ctx;\n  let result = { ...ctx, ...ai };\n\n  out.push({ json: result });\n}\n\nreturn out;"
+      },
+      "id": "a5db1122-b790-5cf7-bb5f-98381165d9b1",
+      "name": "Parse Claude Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $('Config').first().json.config.FROM_EMAIL }}",
+        "toEmail": "={{ $json.to }}",
+        "subject": "={{ $json.subject }}",
+        "emailFormat": "text",
+        "text": "={{ $json.body }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "a4e6a2ba-23bb-52bb-8f0c-74526d4983b1",
+      "name": "Send Reminder",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1680,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Weekdays 09:00": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Read Invoices",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Invoices": {
+      "main": [
+        [
+          {
+            "node": "Find Overdue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Overdue": {
+      "main": [
+        [
+          {
+            "node": "Prepare Claude Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Claude Request": {
+      "main": [
+        [
+          {
+            "node": "Claude API",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claude API": {
+      "main": [
+        [
+          {
+            "node": "Parse Claude Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Claude Response": {
+      "main": [
+        [
+          {
+            "node": "Send Reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

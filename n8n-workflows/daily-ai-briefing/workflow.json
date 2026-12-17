@@ -1,0 +1,275 @@
+{
+  "name": "Daily AI Morning Briefing",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 7 * * *"
+            }
+          ]
+        }
+      },
+      "id": "0f5cc3b8-4338-5cf4-a4cd-2f485b42fee5",
+      "name": "Every Day 07:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ✏️ Edit your settings here. Every other node reads them from this node.\nconst CONFIG = {\n  CITY: 'Düsseldorf',\n  LAT: 51.2277,\n  LON: 6.7735,\n  FEEDS: [\n    'https://www.tagesschau.de/xml/rss2/',\n    'https://feeds.bbci.co.uk/news/technology/rss.xml',\n    'https://hnrss.org/frontpage',\n  ],\n  TELEGRAM_CHAT_ID: 'your-chat-id',\n  LANGUAGE: 'German',\n};\n\nreturn $input.all().map(item => ({ json: { ...item.json, config: CONFIG }, binary: item.binary }));"
+      },
+      "id": "49fba7c1-68cb-508e-a086-63acc95f3786",
+      "name": "Config",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ 'https://api.open-meteo.com/v1/forecast?latitude=' + $json.config.LAT + '&longitude=' + $json.config.LON + '&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=1' }}",
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "id": "1a2df541-3715-5ad4-8da3-fa5cff1ff83a",
+      "name": "Get Weather",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return $('Config').first().json.config.FEEDS.map(url => ({ json: { url } }));"
+      },
+      "id": "6d1ffe17-1f9c-5bfc-9f65-a82431cbcbbb",
+      "name": "News Feeds",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.url }}",
+        "options": {}
+      },
+      "id": "99888765-38aa-5b12-8f4d-4c8f3591a276",
+      "name": "Read News",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.2,
+      "position": [
+        960,
+        300
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const daily = $('Get Weather').first().json.daily || {};\nconst news = $input.all()\n  .map(i => i.json)\n  .filter(n => n.title)\n  .slice(0, 40)\n  .map(n => '- ' + n.title + (n.contentSnippet ? ': ' + String(n.contentSnippet).slice(0, 200) : ''));\nreturn [{ json: {\n  weather: { max: (daily.temperature_2m_max || [])[0], min: (daily.temperature_2m_min || [])[0], rain_chance: (daily.precipitation_probability_max || [])[0] },\n  news: news.join('\\n'),\n} }];"
+      },
+      "id": "58567191-8f4d-5741-890e-c8fe57ef5081",
+      "name": "Collect",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Builds one Claude API request per item. Edit the prompt below to fit your business.\nconst MODEL = 'claude-opus-5-5';\nconst config = $('Config').first().json.config;\nconst items = $input.all();\nconst out = [];\n\nfor (let i = 0; i < items.length; i++) {\n  const d = items[i].json;\n  let ctx = {}, system = '', content = '', messages = null, schema = null, effort = 'low', maxTokens = 4000;\n\n  ctx = { chat_id: config.TELEGRAM_CHAT_ID };\n  system = 'You write a short morning briefing in ' + config.LANGUAGE + ' for a busy professional in ' + config.CITY + '. Plain text with a few emojis, max 250 words: a one-line weather summary with a tip (umbrella, jacket), then the 5 most important news items in one sentence each, then one motivating line.';\n  content = 'Weather today: ' + JSON.stringify(d.weather) + '\\n\\nHeadlines:\\n' + d.news;\n\n  const request = {\n    model: MODEL,\n    max_tokens: maxTokens,\n    system,\n    messages: messages || [{ role: 'user', content }],\n    output_config: { effort },\n  };\n  if (schema) request.output_config.format = { type: 'json_schema', schema };\n  out.push({ json: { ctx, request } });\n}\n\nreturn out;"
+      },
+      "id": "f939758b-d90b-5267-88cb-0cdf4d579e25",
+      "name": "Prepare Claude Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.request) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "594502db-6c72-5b8e-8822-46e13208b505",
+      "name": "Claude API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1680,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Reads Claude's answer and merges it with the original data.\nconst prep = $('Prepare Claude Request').all();\nconst items = $input.all();\nconst out = [];\n\nfor (let i = 0; i < items.length; i++) {\n  const res = items[i].json;\n  if (res.stop_reason === 'refusal') throw new Error('Claude declined this request');\n  const text = (res.content || []).filter(b => b.type === 'text').map(b => b.text).join('');\n  const ai = { reply: text };\n  const ctx = prep[i].json.ctx;\n  let result = { ...ctx, ...ai };\n\n  out.push({ json: result });\n}\n\nreturn out;"
+      },
+      "id": "1a318ba5-9264-56d8-a7b9-5400dcfea5e8",
+      "name": "Parse Claude Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1920,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.reply }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "3e4d6e7f-a67a-50f0-ae25-5c3477033a1e",
+      "name": "Send to Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2160,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Every Day 07:00": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Get Weather",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Weather": {
+      "main": [
+        [
+          {
+            "node": "News Feeds",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "News Feeds": {
+      "main": [
+        [
+          {
+            "node": "Read News",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read News": {
+      "main": [
+        [
+          {
+            "node": "Collect",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Collect": {
+      "main": [
+        [
+          {
+            "node": "Prepare Claude Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Claude Request": {
+      "main": [
+        [
+          {
+            "node": "Claude API",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claude API": {
+      "main": [
+        [
+          {
+            "node": "Parse Claude Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Claude Response": {
+      "main": [
+        [
+          {
+            "node": "Send to Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

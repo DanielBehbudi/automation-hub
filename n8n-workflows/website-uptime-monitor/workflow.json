@@ -1,0 +1,165 @@
+{
+  "name": "Website Uptime Monitor",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "*/5 * * * *"
+            }
+          ]
+        }
+      },
+      "id": "ad5b9b66-ce24-5741-bd85-6732da69c8d3",
+      "name": "Every 5 Minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ✏️ Edit your settings here. Every other node reads them from this node.\nconst CONFIG = {\n  SITES: [\n    'https://your-website.com',\n    'https://shop.your-website.com',\n  ],\n  SLACK_WEBHOOK_URL: 'https://hooks.slack.com/services/XXX/YYY/ZZZ',\n};\n\nreturn $input.all().map(item => ({ json: { ...item.json, config: CONFIG }, binary: item.binary }));"
+      },
+      "id": "435a3ebe-8b07-568e-96c3-c0ac081832fa",
+      "name": "Config",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return $('Config').first().json.config.SITES.map(url => ({ json: { url } }));"
+      },
+      "id": "bca5739b-ddd0-51d0-bfe4-8253b0474eb1",
+      "name": "Sites to Check",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.url }}",
+        "options": {
+          "timeout": 20000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "25d8db60-6695-5808-a4ec-7f6839574aef",
+      "name": "Check Site",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        300
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Remembers the last status per site (works when the workflow is active) and only reports changes.\nconst store = $getWorkflowStaticData('global');\nstore.status = store.status || {};\nconst sites = $('Sites to Check').all();\nconst out = [];\n$input.all().forEach((item, i) => {\n  const url = sites[i].json.url;\n  const code = item.json.statusCode;\n  const up = !item.json.error && code >= 200 && code < 400;\n  const before = store.status[url];\n  store.status[url] = up;\n  if (before === undefined ? !up : before !== up) {\n    out.push({ json: { url, up, code: code || 'no response', error: item.json.error ? String(item.json.error.message || item.json.error) : '' } });\n  }\n});\nreturn out;"
+      },
+      "id": "39354a14-7896-5062-9678-1d3c693d04c3",
+      "name": "Status Changed?",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.config.SLACK_WEBHOOK_URL }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: ($json.up ? '✅ BACK UP: ' : '🚨 DOWN: ') + $json.url + ' (status ' + $json.code + ')' + ($json.error ? '\\n' + $json.error : '') }) }}",
+        "options": {}
+      },
+      "id": "c0e036a6-321d-5791-babb-b938addc7a3b",
+      "name": "Alert Slack",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Every 5 Minutes": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Sites to Check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sites to Check": {
+      "main": [
+        [
+          {
+            "node": "Check Site",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Site": {
+      "main": [
+        [
+          {
+            "node": "Status Changed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Status Changed?": {
+      "main": [
+        [
+          {
+            "node": "Alert Slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

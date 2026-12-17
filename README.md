@@ -13,12 +13,72 @@
 
 <p align="center"><b>Ready-to-use automations that save companies hours every week.</b><br/>Import, plug in your keys, done.</p>
 
-## 📦 Projects
+## 🔁 n8n Workflows (18)
 
-| | Project | Stack | What it automates |
+Import any `workflow.json` into n8n, add your credentials, edit the **Config** node, done. Every workflow is validated against the official n8n node schemas.
+
+### 💼 Sales
+
+| | Workflow | What it does |
+|---|---|---|
+| 🔥 | [AI Lead Qualifier](n8n-workflows/ai-lead-qualifier) | Claude scores every new lead in seconds. Hot leads go straight to sales on Slack, every lead is logged in Google Sheets. |
+| ✉️ | [Cold Email Personalizer](n8n-workflows/cold-email-personalizer) | Turns a plain lead list into personalised cold emails: subject line, opening line and a short email for every contact. |
+| 🤝 | [Stale Deal Follow-ups](n8n-workflows/crm-deal-follow-up) | Every morning it finds deals nobody touched for 7+ days and drafts a fitting follow-up email for each, delivered to Slack. |
+
+### 📣 Marketing
+
+| | Workflow | What it does |
+|---|---|---|
+| 📣 | [Blog → Social Media Posts](n8n-workflows/blog-to-social-posts) | Every new blog article automatically becomes a LinkedIn post, an X post and an Instagram caption, saved to your content calendar. |
+| ⭐ | [Google Review Responder](n8n-workflows/review-responder) | New customer reviews get a thoughtful, on-brand reply draft. Negative reviews are flagged for the team. |
+| 🕵️ | [Competitor Website Watch](n8n-workflows/competitor-watch) | Checks competitor pages (pricing, features, jobs) every day and tells you in plain words what changed and why it matters. |
+
+### 🎧 Customer Support
+
+| | Workflow | What it does |
+|---|---|---|
+| 🎫 | [Support Email Router](n8n-workflows/support-ticket-router) | Reads incoming support emails, classifies them (billing, technical, sales, complaint) and posts them with a reply draft to the right Slack channel. |
+| 💬 | [Website AI Chatbot](n8n-workflows/website-ai-chatbot) | A chat widget for any website that answers customer questions from your own FAQ, 24/7. Includes a ready-to-embed `widget.html`. |
+
+### 💶 Finance
+
+| | Workflow | What it does |
+|---|---|---|
+| 🧾 | [Receipt Scanner (Telegram)](n8n-workflows/receipt-scanner-telegram) | Snap a photo of a receipt in Telegram; Claude reads merchant, date, amount, VAT and category and logs it to Google Sheets. |
+| 💶 | [Overdue Invoice Reminders](n8n-workflows/invoice-payment-reminders) | Every weekday it checks your invoice list and sends a polite reminder for overdue invoices, firmer the longer they are late. |
+
+### 🧑‍💼 HR & Recruiting
+
+| | Workflow | What it does |
+|---|---|---|
+| 🧑‍💼 | [AI CV Screener](n8n-workflows/cv-screener) | Candidates upload their CV through a form. Claude rates it against the job profile, logs it to Google Sheets and alerts you about strong matches. |
+| 👋 | [New Employee Onboarding](n8n-workflows/employee-onboarding) | HR fills in one form. The new hire gets a personal welcome email with a first-week plan, and the team gets a Slack announcement. |
+
+### ⚡ Productivity
+
+| | Workflow | What it does |
+|---|---|---|
+| 📝 | [Meeting Notes → Notion Tasks](n8n-workflows/meeting-notes-to-tasks) | Send a meeting transcript (Zoom, Teams, Fireflies, tl;dv …) and get one Notion task per action item, with owner and due date. |
+| 🤖 | [Personal AI Assistant (Telegram)](n8n-workflows/telegram-ai-assistant) | Your own Claude assistant in Telegram that remembers the conversation. Send `/reset` to start fresh. |
+| ☀️ | [Daily AI Morning Briefing](n8n-workflows/daily-ai-briefing) | Every morning at 7:00: today's weather and the most important news from your favourite sources, summarised by Claude and sent to Telegram. |
+
+### 🛠️ IT & Operations
+
+| | Workflow | What it does |
+|---|---|---|
+| 🚦 | [Website Uptime Monitor](n8n-workflows/website-uptime-monitor) | Checks your websites every 5 minutes and alerts Slack when one goes down, and again when it is back up. No AI, no cost. |
+
+### 🛒 E-Commerce
+
+| | Workflow | What it does |
+|---|---|---|
+| 🛍️ | [SEO Product Description Generator](n8n-workflows/product-description-generator) | Turns a list of products with a few keywords into SEO titles, product descriptions, bullet points and meta descriptions. |
+| 📦 | [Order → Invoice Email](n8n-workflows/order-to-invoice) | Receives new orders by webhook (Shopify, WooCommerce, any shop), logs them in Google Sheets and sends the customer a clean order confirmation with invoice details. |
+
+## 🤖 AI Agents, MCP & Zapier
+
+| | Project | Stack | What it does |
 |---|---|---|---|
-| 🔥 | [AI Lead Qualifier](n8n-workflows/ai-lead-qualifier) | n8n · Claude · Slack · Sheets | Scores every new lead and alerts sales about hot ones instantly |
-| 📝 | [Meeting Notes → Tasks](n8n-workflows/meeting-notes-to-tasks) | n8n · Claude · Notion | Turns transcripts into a summary, decisions and assigned tasks |
 | 🧾 | [Invoice Extractor](ai-agents/invoice-extractor) | Python · Claude | Reads any PDF invoice and builds one clean CSV |
 | 📬 | [Inbox Triage Agent](ai-agents/inbox-triage-agent) | Python · Claude · IMAP | Sorts unread emails by priority and drafts replies |
 | 🧠 | [Business CRM MCP Server](mcp-servers/business-crm-mcp) | Python · MCP | Lets Claude search contacts, manage deals and report the pipeline |
@@ -28,7 +88,7 @@
 
 ```
 automation-hub/
-├── n8n-workflows/      importable n8n workflows (JSON)
+├── n8n-workflows/      18 importable n8n workflows (JSON + guide)
 ├── ai-agents/          Python agents powered by Claude
 ├── mcp-servers/        MCP servers that connect Claude to business data
 └── zapier/             copy-paste Code by Zapier steps
@@ -36,7 +96,11 @@ automation-hub/
 
 ## 🚀 Getting started
 
-Every project has its own README with setup steps. For the Python projects:
+Every project has its own README with setup steps.
+
+**n8n workflows:** create a *Header Auth* credential once (Name `x-api-key`, Value: your Claude API key) and select it in each **Claude API** node.
+
+**Python projects:**
 
 ```bash
 pip install -r requirements.txt

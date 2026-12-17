@@ -1,0 +1,168 @@
+{
+  "name": "Support Email Router",
+  "nodes": [
+    {
+      "parameters": {
+        "mailbox": "INBOX",
+        "postProcessAction": "read",
+        "options": {}
+      },
+      "id": "bfc01832-24a9-51f3-bdce-ad4c49858173",
+      "name": "New Support Email",
+      "type": "n8n-nodes-base.emailReadImap",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ✏️ Edit your settings here. Every other node reads them from this node.\nconst CONFIG = {\n  CHANNELS: {\n    billing: 'https://hooks.slack.com/services/BILLING',\n    technical: 'https://hooks.slack.com/services/TECH',\n    sales: 'https://hooks.slack.com/services/SALES',\n    complaint: 'https://hooks.slack.com/services/MANAGEMENT',\n    other: 'https://hooks.slack.com/services/GENERAL',\n  },\n};\n\nreturn $input.all().map(item => ({ json: { ...item.json, config: CONFIG }, binary: item.binary }));"
+      },
+      "id": "82bde01d-894f-527d-9a0c-3c476234e7af",
+      "name": "Config",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Builds one Claude API request per item. Edit the prompt below to fit your business.\nconst MODEL = 'claude-opus-5-5';\nconst config = $('Config').first().json.config;\nconst items = $input.all();\nconst out = [];\n\nfor (let i = 0; i < items.length; i++) {\n  const d = items[i].json;\n  let ctx = {}, system = '', content = '', messages = null, schema = null, effort = 'low', maxTokens = 4000;\n\n  ctx = { from: d.from || '', subject: d.subject || '' };\n  system = 'You triage customer support emails. Reply drafts are polite, concrete and in the language of the email. Use placeholders like [ORDER NUMBER] instead of inventing facts.';\n  content = 'From: ' + d.from + '\\nSubject: ' + d.subject + '\\n\\n' + String(d.textPlain || d.textHtml || '').slice(0, 10000);\n  schema = {\"type\": \"object\", \"properties\": {\"category\": {\"type\": \"string\", \"enum\": [\"billing\", \"technical\", \"sales\", \"complaint\", \"other\"]}, \"priority\": {\"type\": \"string\", \"enum\": [\"urgent\", \"high\", \"normal\", \"low\"]}, \"summary\": {\"type\": \"string\"}, \"suggested_reply\": {\"type\": \"string\"}}, \"required\": [\"category\", \"priority\", \"summary\", \"suggested_reply\"], \"additionalProperties\": false};\n\n  const request = {\n    model: MODEL,\n    max_tokens: maxTokens,\n    system,\n    messages: messages || [{ role: 'user', content }],\n    output_config: { effort },\n  };\n  if (schema) request.output_config.format = { type: 'json_schema', schema };\n  out.push({ json: { ctx, request } });\n}\n\nreturn out;"
+      },
+      "id": "03d714da-3c10-5724-8ed9-df02210b8fe1",
+      "name": "Prepare Claude Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.request) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "788314ba-735c-58d1-af49-7d734cfed02b",
+      "name": "Claude API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Reads Claude's answer and merges it with the original data.\nconst prep = $('Prepare Claude Request').all();\nconst items = $input.all();\nconst out = [];\n\nfor (let i = 0; i < items.length; i++) {\n  const res = items[i].json;\n  if (res.stop_reason === 'refusal') throw new Error('Claude declined this request');\n  const text = (res.content || []).filter(b => b.type === 'text').map(b => b.text).join('');\n  const ai = JSON.parse(text);\n  const ctx = prep[i].json.ctx;\n  let result = { ...ctx, ...ai };\n  result.webhook_url = $('Config').first().json.config.CHANNELS[result.category];\n  out.push({ json: result });\n}\n\nreturn out;"
+      },
+      "id": "352d2a57-ed5f-57f8-9b22-37cd5bcdcc10",
+      "name": "Parse Claude Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.webhook_url }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: ({ urgent: '🔴', high: '🟠', normal: '🟢', low: '⚪' })[$json.priority] + ' *' + $json.subject + '*\\nFrom: ' + $json.from + '\\n' + $json.summary + '\\n\\n*Suggested reply:*\\n' + $json.suggested_reply }) }}",
+        "options": {}
+      },
+      "id": "1b0edfa9-0fbb-53a8-a1e6-ee5d718388e7",
+      "name": "Post to Team Channel",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "New Support Email": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Prepare Claude Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Claude Request": {
+      "main": [
+        [
+          {
+            "node": "Claude API",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claude API": {
+      "main": [
+        [
+          {
+            "node": "Parse Claude Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Claude Response": {
+      "main": [
+        [
+          {
+            "node": "Post to Team Channel",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

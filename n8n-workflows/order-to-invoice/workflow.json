@@ -1,0 +1,139 @@
+{
+  "name": "Order to Invoice Email",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "new-order",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "93276059-2d5d-527f-8689-f10354b2ac44",
+      "name": "New Order (Webhook)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "webhookId": "7ee5189c-2e6d-5f7f-b033-7c446f6e8eae"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ✏️ Edit your settings here. Every other node reads them from this node.\nconst CONFIG = {\n  SHEET_ID: 'your-google-sheet-id',\n  SHEET_NAME: 'Orders',\n  FROM_EMAIL: 'shop@your-company.com',\n  COMPANY: 'Your Company GmbH · Königsallee 1 · 40212 Düsseldorf · VAT ID DE123456789',\n  VAT_RATE: 0.19,\n};\n\nreturn $input.all().map(item => ({ json: { ...item.json, config: CONFIG }, binary: item.binary }));"
+      },
+      "id": "0a1d643f-85f3-59ed-a555-ed1989b2ad00",
+      "name": "Config",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const { VAT_RATE, COMPANY } = $('Config').first().json.config;\nreturn $input.all().map(item => {\n  const o = item.json.body || {};\n  const items = (o.items || o.line_items || []).map(it => ({\n    name: it.name || it.title,\n    qty: Number(it.qty || it.quantity || 1),\n    price: Number(it.price),\n  }));\n  const gross = items.reduce((s, it) => s + it.qty * it.price, 0);\n  const net = gross / (1 + VAT_RATE);\n  const fmt = n => n.toFixed(2).replace('.', ',') + ' €';\n  const lines = items.map(it => `${it.qty} × ${it.name}  ${fmt(it.qty * it.price)}`).join('\\n');\n  const customer = o.customer || {};\n  return { json: {\n    order_id: String(o.order_id || o.id || ''),\n    date: new Date().toISOString().slice(0, 10),\n    customer: customer.name || [customer.first_name, customer.last_name].filter(Boolean).join(' '),\n    email: customer.email || o.email || '',\n    items: items.map(it => `${it.qty}x ${it.name}`).join(', '),\n    net: Number(net.toFixed(2)),\n    vat: Number((gross - net).toFixed(2)),\n    gross: Number(gross.toFixed(2)),\n    email_subject: `Order confirmation #${o.order_id || o.id}`,\n    email_text: `Hello ${customer.name || ''},\\n\\nthank you for your order #${o.order_id || o.id}.\\n\\n${lines}\\n\\nNet: ${fmt(net)}\\nVAT: ${fmt(gross - net)}\\nTotal: ${fmt(gross)}\\n\\nBest regards\\n${COMPANY}`,\n  } };\n});"
+      },
+      "id": "e2a00bb9-890d-5882-950f-b7a48ff62024",
+      "name": "Normalise Order",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config').first().json.config.SHEET_ID }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "={{ $('Config').first().json.config.SHEET_NAME }}"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {}
+        },
+        "options": {}
+      },
+      "id": "9bb87120-638f-502d-9cd8-41a248882ece",
+      "name": "Log Order",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        720,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $('Config').first().json.config.FROM_EMAIL }}",
+        "toEmail": "={{ $json.email }}",
+        "subject": "={{ $json.email_subject }}",
+        "emailFormat": "text",
+        "text": "={{ $json.email_text }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "4b701c85-c6df-518c-b2be-c708d49cd992",
+      "name": "Send Confirmation",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        720,
+        480
+      ]
+    }
+  ],
+  "connections": {
+    "New Order (Webhook)": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Normalise Order",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalise Order": {
+      "main": [
+        [
+          {
+            "node": "Log Order",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Send Confirmation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
