@@ -18,7 +18,7 @@
     <rect width="1200" height="300" fill="url(#grid)"/>
     <text x="80" y="98" font-size="14" font-weight="700" letter-spacing="3" fill="#9CA3AF">DANIEL BEHBUDI · AUTOMATION &amp; AI</text>
     <text x="78" y="168" font-size="64" font-weight="800" fill="#fff" letter-spacing="-2">Automation Hub</text>
-    <text x="80" y="214" font-size="22" font-weight="600" fill="url(#t)">18 n8n workflows · Claude AI agents · MCP · Zapier</text>
+    <text x="80" y="214" font-size="22" font-weight="600" fill="url(#t)">19 n8n workflows · 5 Make scenarios · AI agents · MCP</text>
     <g transform="translate(790 110)">
       <line x1="40" y1="40" x2="340" y2="40" stroke="#fff" stroke-opacity=".18" stroke-width="2" stroke-dasharray="4 6"/>
       <circle class="dot" cx="40" cy="40" r="4" fill="#22D3EE"/><circle class="dot d2" cx="40" cy="40" r="4" fill="#A78BFA"/><circle class="dot d3" cx="40" cy="40" r="4" fill="#F472B6"/>
