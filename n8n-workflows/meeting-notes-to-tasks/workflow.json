@@ -1,0 +1,80 @@
+{
+  "name": "Meeting Notes to Tasks",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "meeting-transcript",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "b2f0c1d2-0001-4b00-9000-000000000001",
+      "name": "Transcript In (Webhook)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 300],
+      "webhookId": "meeting-transcript"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "x-api-key", "value": "={{ $env.ANTHROPIC_API_KEY }}" },
+            { "name": "anthropic-version", "value": "2023-06-01" },
+            { "name": "content-type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'claude-opus-5-5', max_tokens: 8000, output_config: { effort: 'medium', format: { type: 'json_schema', schema: { type: 'object', properties: { summary: { type: 'string' }, decisions: { type: 'array', items: { type: 'string' } }, tasks: { type: 'array', items: { type: 'object', properties: { title: { type: 'string' }, owner: { type: 'string' }, due: { type: 'string' } }, required: ['title', 'owner', 'due'], additionalProperties: false } } }, required: ['summary', 'decisions', 'tasks'], additionalProperties: false } } }, system: 'You turn meeting transcripts into a short summary, a list of decisions and concrete tasks. Use the owner names from the transcript. If no due date is mentioned, use an empty string.', messages: [{ role: 'user', content: $json.body.transcript }] }) }}",
+        "options": {}
+      },
+      "id": "b2f0c1d2-0002-4b00-9000-000000000002",
+      "name": "Claude: Summarise",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [260, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const res = $input.first().json;\nif (res.stop_reason === 'refusal') {\n  throw new Error('Claude declined to process this transcript');\n}\nconst data = JSON.parse(res.content.find(b => b.type === 'text').text);\nreturn data.tasks.map(t => ({ json: { ...t, summary: data.summary, decisions: data.decisions } }));"
+      },
+      "id": "b2f0c1d2-0003-4b00-9000-000000000003",
+      "name": "Split Tasks",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [520, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.notion.com/v1/pages",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.NOTION_TOKEN }}" },
+            { "name": "Notion-Version", "value": "2022-06-28" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ parent: { database_id: $env.NOTION_TASKS_DB }, properties: { Name: { title: [{ text: { content: $json.title } }] }, Owner: { rich_text: [{ text: { content: $json.owner } }] } } }) }}",
+        "options": {}
+      },
+      "id": "b2f0c1d2-0004-4b00-9000-000000000004",
+      "name": "Create Notion Task",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [780, 300]
+    }
+  ],
+  "connections": {
+    "Transcript In (Webhook)": { "main": [[{ "node": "Claude: Summarise", "type": "main", "index": 0 }]] },
+    "Claude: Summarise": { "main": [[{ "node": "Split Tasks", "type": "main", "index": 0 }]] },
+    "Split Tasks": { "main": [[{ "node": "Create Notion Task", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" }
+}

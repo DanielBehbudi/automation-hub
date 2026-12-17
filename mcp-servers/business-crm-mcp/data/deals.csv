@@ -1,0 +1,5 @@
+id,title,contact_id,value_eur,stage,next_step,updated
+101,Order intake automation,1,12000,proposal,Send proposal v2,2026-12-10
+102,Lead routing with n8n,2,4500,negotiation,Call about pricing,2026-12-12
+103,AI support assistant,3,8000,lead,Discovery call,2026-12-14
+104,Invoice processing with Claude,4,6000,won,Kick-off meeting,2026-12-01
