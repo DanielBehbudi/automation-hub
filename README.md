@@ -4,6 +4,8 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/n8n-0B1020?style=for-the-badge&logo=n8n&logoColor=EA4B71" alt="n8n" />
+  <img src="https://img.shields.io/badge/Make-0B1020?style=for-the-badge&logo=make&logoColor=A78BFA" alt="Make" />
+  <img src="https://img.shields.io/badge/WhatsApp-0B1020?style=for-the-badge&logo=whatsapp&logoColor=25D366" alt="WhatsApp" />
   <img src="https://img.shields.io/badge/Zapier-0B1020?style=for-the-badge&logo=zapier&logoColor=FF4F00" alt="Zapier" />
   <img src="https://img.shields.io/badge/Claude-0B1020?style=for-the-badge&logo=claude&logoColor=D97757" alt="Claude" />
   <img src="https://img.shields.io/badge/MCP-0B1020?style=for-the-badge&logo=modelcontextprotocol&logoColor=FFFFFF" alt="MCP" />
@@ -13,7 +15,7 @@
 
 <p align="center"><b>Ready-to-use automations that save companies hours every week.</b><br/>Import, plug in your keys, done.</p>
 
-## 🔁 n8n Workflows (18)
+## 🔁 n8n Workflows (19)
 
 Import any `workflow.json` into n8n, add your credentials, edit the **Config** node, done. Every workflow is validated against the official n8n node schemas.
 
@@ -39,6 +41,7 @@ Import any `workflow.json` into n8n, add your credentials, edit the **Config** n
 |---|---|---|
 | 🎫 | [Support Email Router](n8n-workflows/support-ticket-router) | Reads incoming support emails, classifies them (billing, technical, sales, complaint) and posts them with a reply draft to the right Slack channel. |
 | 💬 | [Website AI Chatbot](n8n-workflows/website-ai-chatbot) | A chat widget for any website that answers customer questions from your own FAQ, 24/7. Includes a ready-to-embed `widget.html`. |
+| 🟢 | [WhatsApp AI Customer Service Bot](n8n-workflows/whatsapp-ai-bot) | Answers customer questions on WhatsApp 24/7 from your own FAQ, remembers the conversation and hands over to a human (Slack alert) when needed. |
 
 ### 💶 Finance
 
@@ -75,6 +78,18 @@ Import any `workflow.json` into n8n, add your credentials, edit the **Config** n
 | 🛍️ | [SEO Product Description Generator](n8n-workflows/product-description-generator) | Turns a list of products with a few keywords into SEO titles, product descriptions, bullet points and meta descriptions. |
 | 📦 | [Order → Invoice Email](n8n-workflows/order-to-invoice) | Receives new orders by webhook (Shopify, WooCommerce, any shop), logs them in Google Sheets and sends the customer a clean order confirmation with invoice details. |
 
+## 🟣 Make Scenarios (5)
+
+Import any `blueprint.json` in Make via **Import Blueprint**, replace the `YOUR_…` placeholders, done.
+
+| | Scenario | What it does |
+|---|---|---|
+| 🔥 | [AI Lead Qualifier](make-scenarios/ai-lead-qualifier) | Claude scores every new lead from your website form. Hot leads go to Slack, every lead is logged in Google Sheets. |
+| 💬 | [Website AI Chatbot](make-scenarios/website-chatbot) | Backend for a website chat widget: answers visitor questions from your FAQ via Claude and responds instantly to the widget. |
+| 🎫 | [Support Request Router](make-scenarios/support-request-router) | Contact-form requests are classified by Claude (billing, technical, sales, complaint) and sent with a reply draft to the right Slack channel. |
+| 📣 | [Blog RSS → Social Media Posts](make-scenarios/rss-to-social-posts) | Reads the newest articles from your blog's RSS feed and lets Claude write a LinkedIn post, an X post and hashtags for each, saved to Google Sheets. |
+| ⭐ | [Review Reply Assistant](make-scenarios/review-responder) | New customer reviews (Google, Trustpilot, any platform via webhook) get an on-brand reply draft in Slack; negative ones are flagged. |
+
 ## 🤖 AI Agents, MCP & Zapier
 
 | | Project | Stack | What it does |
@@ -88,7 +103,8 @@ Import any `workflow.json` into n8n, add your credentials, edit the **Config** n
 
 ```
 automation-hub/
-├── n8n-workflows/      18 importable n8n workflows (JSON + guide)
+├── n8n-workflows/      19 importable n8n workflows (JSON + guide)
+├── make-scenarios/     5 Make blueprints (JSON + guide)
 ├── ai-agents/          Python agents powered by Claude
 ├── mcp-servers/        MCP servers that connect Claude to business data
 └── zapier/             copy-paste Code by Zapier steps
