@@ -1,0 +1,30 @@
+# ⭐ Review Reply Assistant (Make)
+
+New customer reviews (Google, Trustpilot, any platform via webhook) get an on-brand reply draft in Slack; negative ones are flagged.
+
+```mermaid
+flowchart LR
+    A[Webhook: new review] --> B[Claude: sentiment + reply]
+    B --> C[Slack: draft for approval]
+```
+
+## Setup
+
+1. In Make: **Create a new scenario → ⋯ (More) → Import Blueprint** and choose [`blueprint.json`](blueprint.json).
+2. Open the **HTTP – Claude** module and replace `YOUR_CLAUDE_API_KEY` with your key from console.anthropic.com (or store it in a Make *keychain* / variable).
+3. Replace the other `YOUR_…` placeholders (Slack webhook URLs, spreadsheet ID) and connect your accounts where Make asks for a connection.
+4. For webhook scenarios: click the webhook module, create a webhook and copy its URL. Send one test request so Make learns the data structure.
+
+Test it by sending a request to your webhook URL:
+
+```bash
+curl -X POST https://hook.eu1.make.com/YOUR_WEBHOOK_ID \
+  -H "Content-Type: application/json" \
+  -d '{"platform":"Google","author":"Max","rating":2,"text":"Food was good but we waited 50 minutes."}'
+```
+
+## How it works
+
+- **Transform to JSON** escapes the user text safely before it goes into the API request.
+- Claude answers with **structured JSON** (`output_config.format`), which **Parse JSON** turns into mappable fields.
+- Only Make's built-in HTTP, JSON, router and webhook modules are used (plus Google Sheets where noted), so it runs on every Make plan.

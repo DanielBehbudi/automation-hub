@@ -1,0 +1,172 @@
+{
+  "name": "Review Reply Assistant",
+  "flow": [
+    {
+      "id": 1,
+      "module": "gateway:CustomWebHook",
+      "version": 1,
+      "parameters": {
+        "maxResults": 1
+      },
+      "mapper": {},
+      "metadata": {
+        "designer": {
+          "x": 0,
+          "y": 0
+        }
+      }
+    },
+    {
+      "id": 2,
+      "module": "json:TransformToJSON",
+      "version": 1,
+      "parameters": {
+        "space": ""
+      },
+      "mapper": {
+        "object": "Platform: {{1.platform}}\nAuthor: {{1.author}}\nRating: {{1.rating}}/5\n\n{{1.text}}"
+      },
+      "metadata": {
+        "designer": {
+          "x": 300,
+          "y": 0
+        }
+      }
+    },
+    {
+      "id": 3,
+      "module": "http:ActionSendData",
+      "version": 3,
+      "parameters": {
+        "handleErrors": false,
+        "useNewZLibDeCompress": true
+      },
+      "mapper": {
+        "url": "https://api.anthropic.com/v1/messages",
+        "serializeUrl": false,
+        "method": "post",
+        "headers": [
+          {
+            "name": "x-api-key",
+            "value": "YOUR_CLAUDE_API_KEY"
+          },
+          {
+            "name": "anthropic-version",
+            "value": "2023-06-01"
+          }
+        ],
+        "qs": [],
+        "bodyType": "raw",
+        "contentType": "application/json",
+        "data": "{\n  \"model\": \"claude-opus-5-5\",\n  \"max_tokens\": 4000,\n  \"system\": \"You reply to customer reviews for Your Business. Warm, personal, solution-oriented. Reply in the language of the review, max 70 words, thank by name, address concrete points, never argue. For negative reviews offer to continue privately.\",\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": {{2.json}}\n    }\n  ],\n  \"output_config\": {\n    \"effort\": \"low\",\n    \"format\": {\n      \"type\": \"json_schema\",\n      \"schema\": {\n        \"type\": \"object\",\n        \"properties\": {\n          \"sentiment\": {\n            \"type\": \"string\",\n            \"enum\": [\n              \"positive\",\n              \"neutral\",\n              \"negative\"\n            ]\n          },\n          \"reply\": {\n            \"type\": \"string\"\n          },\n          \"escalate\": {\n            \"type\": \"boolean\"\n          }\n        },\n        \"required\": [\n          \"sentiment\",\n          \"reply\",\n          \"escalate\"\n        ],\n        \"additionalProperties\": false\n      }\n    }\n  }\n}",
+        "parseResponse": true,
+        "authUser": "",
+        "authPass": "",
+        "timeout": "120",
+        "shareCookies": false,
+        "ca": "",
+        "rejectUnauthorized": true,
+        "followRedirect": true,
+        "useQuerystring": false,
+        "gzip": true,
+        "useMtls": false,
+        "followAllRedirects": false
+      },
+      "metadata": {
+        "designer": {
+          "x": 600,
+          "y": 0
+        }
+      }
+    },
+    {
+      "id": 4,
+      "module": "json:ParseJSON",
+      "version": 1,
+      "parameters": {
+        "type": ""
+      },
+      "mapper": {
+        "json": "{{first(map(3.data.content; \"text\"; \"type\"; \"text\"))}}"
+      },
+      "metadata": {
+        "designer": {
+          "x": 900,
+          "y": 0
+        }
+      }
+    },
+    {
+      "id": 5,
+      "module": "json:TransformToJSON",
+      "version": 1,
+      "parameters": {
+        "space": ""
+      },
+      "mapper": {
+        "object": "{{if(4.escalate; \"🚨\"; \"⭐\")}} {{1.rating}}/5 from {{1.author}} ({{1.platform}})\n> {{1.text}}\n\nSuggested reply:\n{{4.reply}}"
+      },
+      "metadata": {
+        "designer": {
+          "x": 1200,
+          "y": 0
+        }
+      }
+    },
+    {
+      "id": 6,
+      "module": "http:ActionSendData",
+      "version": 3,
+      "parameters": {
+        "handleErrors": false,
+        "useNewZLibDeCompress": true
+      },
+      "mapper": {
+        "url": "YOUR_SLACK_WEBHOOK_URL",
+        "serializeUrl": false,
+        "method": "post",
+        "headers": [],
+        "qs": [],
+        "bodyType": "raw",
+        "contentType": "application/json",
+        "data": "{\"text\": {{5.json}}}",
+        "parseResponse": true,
+        "authUser": "",
+        "authPass": "",
+        "timeout": "120",
+        "shareCookies": false,
+        "ca": "",
+        "rejectUnauthorized": true,
+        "followRedirect": true,
+        "useQuerystring": false,
+        "gzip": true,
+        "useMtls": false,
+        "followAllRedirects": false
+      },
+      "metadata": {
+        "designer": {
+          "x": 1500,
+          "y": 0
+        }
+      }
+    }
+  ],
+  "metadata": {
+    "instant": true,
+    "version": 1,
+    "scenario": {
+      "roundtrips": 1,
+      "maxErrors": 3,
+      "autoCommit": true,
+      "autoCommitTriggerLast": true,
+      "sequential": false,
+      "confidential": false,
+      "dataloss": false,
+      "dlq": false,
+      "freshVariables": false
+    },
+    "designer": {
+      "orphans": []
+    }
+  }
+}
